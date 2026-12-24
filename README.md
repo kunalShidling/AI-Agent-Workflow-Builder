@@ -1,58 +1,81 @@
-# AI Agent Workflow Builder
+AI Agent Workflow Builder
 
-A full-stack workflow automation platform that chains AI agents and HTTP logic together seamlessly. Built with a modern Serverless architecture designed for multi-tenant scalability, real-time feedback, and secure execution.
-
-## Features
-- **Multi-Tenant Architecture**: Strict organizational data isolation using Hasura Row-Level Security.
-- **Workflow Engine**: Execute multi-step sequences combining LLM tasks, HTTP requests, conditional branches, and PostgreSQL writes.
-- **Approval Gates**: Pause execution natively until an authorized `owner` or `editor` provides explicit approval.
-- **Robust Triggers**: Run workflows manually, via webhooks, on database row changes, or on a cron schedule.
-- **Real-Time Visibility**: Track execution natively through GraphQL subscriptions, updating the UI dynamically without page refreshes.
-- **Quota & Resiliency**: Built-in exponential backoff retries, atomic deduplication, and strictly enforced execution quotas.
-
-## Architecture
-
-![Architecture Diagram](https://raw.githubusercontent.com/hasura/graphql-engine/master/assets/hasura-logo.png)
-
-This project relies on the **Nhost** cloud stack, comprising:
-- **Database**: PostgreSQL 14
-- **GraphQL API**: Hasura v2.48
-- **Authentication**: Nhost Auth
-- **Execution Backend**: Nhost Serverless Functions (Node.js)
-- **Frontend**: Next.js 14 App Router
-
-### Folder Structure
-- `frontend/` - Next.js React application with Apollo Client.
-- `functions/` - Serverless Node.js endpoints running our Execution Engine.
-- `nhost/` - Hasura metadata, migrations, and infrastructure configuration.
-- `docs/` - Architectural documentation and compliance checklists.
-
-## Local Development
-
-### Prerequisites
-- Node.js 18+
-- Docker & Docker Compose (for local database)
-- `npm`
-
-### Setup
-1. Duplicate `.env.example` to `.env` in both `frontend` and `functions` (if applicable) and populate the values.
-2. If testing the database locally, use `docker-compose up -d`.
-3. In a terminal, run the frontend:
-   ```bash
-   cd frontend
-   npm install --legacy-peer-deps
+A multi-tenant serverless workflow automation platform that chains LLM tasks, HTTP requests, conditional branches, and PostgreSQL database writes. Workflows can be triggered via webhooks, database row changes, cron schedules, or manual runs—complete with human-in-the-loop approval gates and live GraphQL subscription updates.
+---
+Key Features
+Multi-Step Workflow Orchestration: Visual node-based execution engine supporting chained LLM prompts, external REST API calls, conditional branching, and direct PostgreSQL mutations.
+Flexible Trigger Architecture: Execute workflows automatically via incoming HTTP webhooks, PostgreSQL database row triggers, scheduled cron jobs, or on-demand manual runs.
+Human-in-the-Loop Approval Gates: Pause workflow execution at critical steps until an authorized organization member approves or rejects the action.
+Real-Time Execution Monitoring: Live status streaming and step-by-step logs powered by Hasura GraphQL subscriptions and Apollo Client.
+Enterprise-Grade Multi-Tenancy: Strict organization-level data isolation enforced at the database layer using Hasura Row-Level Security (RLS) against an `org\_members` membership table.
+Idempotent Execution Engine: Prevents duplicate webhook or cron runs under concurrency using atomic PostgreSQL `UPDATE ... RETURNING` state claims.
+Defense-in-Depth Security & Reliability:
+SSRF Protection: Validates outbound HTTP targets and blocks private, loopback, link-local, and cloud-metadata IP ranges.
+Server-Side Secret Management: All LLM and third-party API keys remain strictly isolated within server-side serverless functions.
+Fault Tolerance: Built-in exponential-backoff retries and per-organization execution quotas.
+---
+Tech Stack
+Layer	Technologies
+Frontend	Next.js 14 (App Router), React, Apollo Client
+API & Real-Time	Hasura GraphQL Engine, GraphQL Subscriptions
+Backend & Compute	Node.js Serverless Functions
+Database & Auth	PostgreSQL, Nhost Auth, Row-Level Security (RLS)
+---
+Architecture Overview
+```text
+┌──────────────────────┐       GraphQL / Subscriptions       ┌──────────────────────────┐
+│   Next.js 14 Client  │ ◄─────────────────────────────────► │   Hasura GraphQL Engine  │
+│   (Apollo Client)    │                                     │   (RLS via org\_members)  │
+└──────────────────────┘                                     └────────────┬─────────────┘
+                                                                          │
+┌──────────────────────┐       Atomic UPDATE RETURNING       ┌────────────▼─────────────┐
+│  Triggers            │ ──────────────────────────────────► │       PostgreSQL         │
+│  • Webhooks          │                                     │  (Workflows, Runs, Logs) │
+│  • Cron Schedules    │                                     └────────────▲─────────────┘
+│  • DB Row Events     │                                                  │
+└──────────┬───────────┘                                                  │
+           │                                                              │
+           ▼                                                              │
+┌─────────────────────────────────────────────────────────────────────────┴─────────────┐
+│                            Node.js Serverless Execution Worker                        │
+│  • SSRF IP Filter   • Exponential-Backoff Retries   • LLM \& HTTP Steps   • Quotas     │
+└───────────────────────────────────────────────────────────────────────────────────────┘
+```
+---
+Getting Started
+Prerequisites
+Node.js `>= 18.x`
+PostgreSQL `>= 15` (or an active Nhost project)
+Hasura CLI (optional, for applying metadata and migrations)
+Installation
+Clone the repository:
+```bash
+   git clone https://github.com/kunalShidling/<repo-name>.git
+   cd <repo-name>
+   ```
+Install dependencies:
+```bash
+   npm install
+   ```
+Configure environment variables:
+Create a `.env.local` file in the root directory and configure your Nhost/Hasura and LLM provider credentials:
+```env
+   NEXT\_PUBLIC\_NHOST\_SUBDOMAIN=your-nhost-subdomain
+   NEXT\_PUBLIC\_NHOST\_REGION=your-nhost-region
+   HASURA\_GRAPHQL\_ADMIN\_SECRET=your-admin-secret
+   LLM\_API\_KEY=your-server-side-llm-api-key
+   ```
+Run the development server:
+```bash
    npm run dev
    ```
-4. Note: Since `nhost` CLI is unavailable for direct execution in this environment natively without WSL2, the serverless functions and Hasura metadata are intended to be deployed directly to Nhost Cloud for end-to-end integration. 
-
-## Deployment
-
-The application is deployed via Git integration to **Nhost Cloud** (Backend) and **Vercel** (Frontend).
-1. Connect this repository to a new Nhost Project. Nhost will automatically apply `nhost/migrations` and `nhost/metadata`, and deploy the endpoints in `functions/` as Serverless Functions accessible at `{{NHOST_BACKEND_URL}}/v1/functions`.
-2. Connect the `frontend/` folder to Vercel, providing the `NEXT_PUBLIC_NHOST_SUBDOMAIN` environment variable.
-
-## Security Overview
-- **No secrets in frontend**: All LLM and Webhook API Keys are maintained exclusively in backend environment variables and `workflow_triggers.config` (database).
-- **Tenant Isolation**: Hasura explicitly blocks cross-org queries utilizing the `X-Hasura-User-Id` dynamic session variable evaluated against the `org_members` junction table.
-- **SSRF Protection**: The HTTP workflow step strictly blocks private subnet ranges, loopback addresses, and AWS metadata IP resolutions.
-- **Idempotency**: Execution scheduling and webhook triggers employ atomic PostgreSQL `UPDATE ... RETURNING` claims to guarantee no duplicate executions occur under race conditions.
+Open http://localhost:3000 in your browser.
+---
+Security Highlights
+Row-Level Security (RLS): Every workflow, execution log, and secret reference is scoped to an `organization\_id`, verified against `org\_members` for every GraphQL query, mutation, and subscription.
+SSRF Mitigation: Outbound HTTP workflow nodes resolve hostnames prior to dispatch and reject requests targeting `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and `169.254.169.254`.
+---
+Author
+Kunal A Shidling
+GitHub: @kunalShidling
+LinkedIn: Kunal Shidling
